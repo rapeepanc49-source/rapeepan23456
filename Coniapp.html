@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CoinLens - ตัวช่วยนับเหรียญ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { font-family: 'Inter', sans-serif; background: #0f172a; color: white; }
+        .glass { background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 1.5rem; }
+        .btn-gradient { background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%); transition: transform 0.2s; }
+        .btn-gradient:active { transform: scale(0.95); }
+    </style>
+</head>
+<body class="p-4 min-h-screen flex items-center justify-center">
+
+    <div class="max-w-md w-full glass p-6 shadow-2xl">
+        <h1 class="text-2xl font-bold text-center mb-6"><i class="fa-solid fa-coins text-indigo-400"></i> CoinLens</h1>
+        
+        <div class="space-y-4 mb-6">
+            <button onclick="document.getElementById('file-input').click()" class="w-full p-4 glass border-dashed border-2 border-indigo-500/50 flex flex-col items-center">
+                <i class="fa-solid fa-image text-xl mb-2"></i>
+                <span class="text-sm">เลือกรูปจากคลัง</span>
+            </button>
+            <input type="file" id="file-input" accept="image/*" class="hidden" onchange="previewImage(event)">
+
+            <button onclick="document.getElementById('camera-input').click()" class="w-full p-4 btn-gradient rounded-xl font-bold flex items-center justify-center gap-2">
+                <i class="fa-solid fa-camera"></i> ถ่ายรูปเหรียญ
+            </button>
+            <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden" onchange="previewImage(event)">
+        </div>
+
+        <div id="preview-container" class="hidden mb-6">
+            <img id="img-preview" class="w-full rounded-xl border border-white/10 shadow-lg">
+            <button id="analyze-btn" onclick="startAnalysis()" class="w-full mt-4 py-3 bg-green-600 rounded-xl font-bold shadow-lg shadow-green-900/20">
+                เริ่มนับเหรียญ <i class="fa-solid fa-wand-magic-sparkles"></i>
+            </button>
+        </div>
+
+        <div id="result-box" class="hidden space-y-4 animate-in fade-in duration-500">
+            <div class="p-4 bg-indigo-500/20 rounded-xl border border-indigo-500/30">
+                <p id="summary-txt" class="text-sm text-indigo-100"></p>
+                <div class="mt-4 pt-4 border-t border-white/10 flex justify-between items-end">
+                    <span class="text-xs text-slate-400 uppercase tracking-widest">ยอดรวมทั้งหมด</span>
+                    <span id="total-val" class="text-3xl font-bold text-white">0.00 บาท</span>
+                </div>
+            </div>
+        </div>
+
+        <div id="key-warning" class="hidden mt-4 p-4 bg-red-500/20 border border-red-500/50 rounded-xl text-red-200 text-xs text-center">
+            <p class="font-bold mb-1"><i class="fa-solid fa-triangle-exclamation"></i> เกิดข้อผิดพลาด</p>
+            <p id="error-text">กรุณาตรวจสอบการเชื่อมต่อหรือ API Key</p>
+        </div>
+    </div>
+
+    <script>
+        // --- แก้ไขจุดที่ 1: ใส่รหัสที่ถูกต้องตรงนี้ ---
+        const API_KEY = "AIzaSyCg2634ZHEj19BdvmTKmAw08ebRgTaspEM"; 
+        // ---------------------------------------
+
+        let base64Data = "";
+        let mime = "";
+
+        function previewImage(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                document.getElementById('img-preview').src = event.target.result;
+                document.getElementById('preview-container').classList.remove('hidden');
+                document.getElementById('result-box').classList.add('hidden');
+                document.getElementById('key-warning').classList.add('hidden');
+                const parts = event.target.result.split(';base64,');
+                mime = parts[0].split(':')[1];
+                base64Data = parts[1];
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function startAnalysis() {
+            if (!API_KEY || API_KEY.startsWith("AIza")) {
+                // Key ดูเหมือนจะถูกต้อง แต่ต้องตรวจสอบว่าใช้งานได้จริงไหม
+            } else {
+                showError("กรุณาใส่ API Key ที่ถูกต้อง");
+                return;
+            }
+
+            const btn = document.getElementById('analyze-btn');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-circle-notch animate-spin"></i> กำลังวิเคราะห์...';
+            document.getElementById('key-warning').classList.add('hidden');
+
+            const payload = {
+                contents: [{
+                    parts: [
+                        { text: "จงนับจำนวนเหรียญไทยในภาพนี้อย่างละเอียด และสรุปยอดเงินรวมเป็นบาทไทยออกมาในรูปแบบ JSON" },
+                        { inlineData: { mimeType: mime, data: base64Data } }
+                    ]
+                }],
+                generationConfig: { 
+                    responseMimeType: "application/json", 
+                    responseSchema: { 
+                        type: "OBJECT", 
+                        properties: { 
+                            total: { type: "NUMBER" }, 
+                            summary: { type: "STRING" } 
+                        },
+                        required: ["total", "summary"]
+                    }
+                }
+            };
+
+            try {
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${API_KEY}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!res.ok) {
+                    const errorData = await res.json();
+                    throw new Error(errorData.error?.message || "API Error");
+                }
+
+                const data = await res.json();
+                const result = JSON.parse(data.candidates[0].content.parts[0].text);
+                
+                document.getElementById('summary-txt').textContent = result.summary;
+                document.getElementById('total-val').textContent = result.total.toFixed(2) + " บาท";
+                document.getElementById('result-box').classList.remove('hidden');
+                
+            } catch (err) {
+                console.error(err);
+                showError("ข้อผิดพลาด: " + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = 'เริ่มนับเหรียญ <i class="fa-solid fa-wand-magic-sparkles"></i>';
+            }
+        }
+
+        function showError(msg) {
+            const warning = document.getElementById('key-warning');
+            document.getElementById('error-text').textContent = msg;
+            warning.classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
